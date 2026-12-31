@@ -1,0 +1,564 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isHttpUrl(url) {
+      return url is string && url.size() >= 10 && url.size() <= 2000 && url.matches('^https?://.*');
+    }
+    function isOptionalHttpUrl(url) {
+      return url is string && url.size() <= 2000 && (url.size() == 0 || url.matches('^https?://.*'));
+    }
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'ssanjaymurmu6@gmail.com')
+      );
+    }
+
+    // --- Schema Validation Helpers ---
+    function isValidCatalogVideo(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.synopsis is string && data.synopsis.size() <= 2000 &&
+             data.genre is string && data.genre.size() >= 1 && data.genre.size() <= 60 &&
+             data.releaseYear is int && data.releaseYear >= 1900 && data.releaseYear <= 2050 &&
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 86400 &&
+             data.requiredTier in ['FREE', 'PLUS', 'PREMIER'] &&
+             data.contentType in ['MOVIE', 'SERIES', 'DOCUMENTARY', 'SHORT'] &&
+             isHttpUrl(data.streamUrl) &&
+             data.accentHex is int &&
+             data.rating is string && data.rating.size() <= 16 &&
+             data.director is string && data.director.size() <= 100 &&
+             data.castList is list && data.castList.size() <= 20 &&
+               (data.castList.size() == 0 || data.castList[0] is string) &&
+             data.featured is bool &&
+             data.original is bool &&
+             data.awardWinner is bool &&
+             data.qualityTag is string && data.qualityTag.size() <= 32 &&
+             data.tags is list && data.tags.size() <= 20 &&
+               (data.tags.size() == 0 || data.tags[0] is string) &&
+             isOptionalHttpUrl(data.thumbnailUrl) &&
+             data.published is bool &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128;
+    }
+
+    function isValidCatalogEpisode(data) {
+      return data.seriesId is string && isValidId(data.seriesId) &&
+             data.episodeNumber is int && data.episodeNumber >= 1 && data.episodeNumber <= 5000 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 86400 &&
+             data.synopsis is string && data.synopsis.size() <= 1500 &&
+             isHttpUrl(data.streamUrl) &&
+             data.published is bool &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128;
+    }
+
+    function isValidCatalogCategory(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+             data.visible is bool &&
+             data.published is bool &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128;
+    }
+
+    function isValidUserQualityPrefs(data, uid) {
+      return data.videoQuality in ['LOW_360P', 'SD_480P', 'HD_720P', 'FHD_1080P', 'UHD_4K', 'AUTO'] &&
+             data.downloadQuality in ['LOW_360P', 'SD_480P', 'HD_720P', 'FHD_1080P', 'UHD_4K'] &&
+             data.lastVideoId is string && data.lastVideoId.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid == uid && data.ownerUid == request.auth.uid;
+    }
+
+    function isValidUserDownloadRecord(data, uid, videoId) {
+      return data.videoId is string && data.videoId == videoId &&
+             data.videoTitle is string && data.videoTitle.size() >= 1 && data.videoTitle.size() <= 140 &&
+             data.quality in ['LOW_360P', 'SD_480P', 'HD_720P', 'FHD_1080P', 'UHD_4K'] &&
+             data.qualityLabel is string && data.qualityLabel.size() >= 1 && data.qualityLabel.size() <= 24 &&
+             data.status in ['DOWNLOADING', 'COMPLETED', 'FAILED'] &&
+             data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+             data.downloadedBytes is int && data.downloadedBytes >= 0 &&
+             data.totalBytes is int && data.totalBytes >= 0 &&
+             data.ownerUid is string && data.ownerUid == uid && data.ownerUid == request.auth.uid;
+    }
+
+    function isOptionalStorageFieldsValid(data) {
+      return (!('storageTotalBytes' in data) || (data.storageTotalBytes is int && data.storageTotalBytes >= 0)) &&
+             (!('storageAvailableBytes' in data) || (data.storageAvailableBytes is int && data.storageAvailableBytes >= 0)) &&
+             (!('storageUsedPercent' in data) || (data.storageUsedPercent is int && data.storageUsedPercent >= 0 && data.storageUsedPercent <= 100)) &&
+             (!('storageAppDownloadsBytes' in data) || (data.storageAppDownloadsBytes is int && data.storageAppDownloadsBytes >= 0)) &&
+             (!('storageHealth' in data) || data.storageHealth in ['HEALTHY', 'LOW', 'CRITICAL']) &&
+             (!('storageUpdatedAtMillis' in data) || (data.storageUpdatedAtMillis is int && data.storageUpdatedAtMillis >= 0));
+    }
+
+    function isOptionalAuthMetaValid(data) {
+      return (!('signUpAtMillis' in data) || (data.signUpAtMillis is int && data.signUpAtMillis >= 0)) &&
+             (!('loginCount' in data) || (data.loginCount is int && data.loginCount >= 0)) &&
+             (!('lastAuthMethod' in data) || data.lastAuthMethod in ['GOOGLE']) &&
+             (!('accountStatus' in data) || data.accountStatus in ['ACTIVE', 'DISABLED']) &&
+             (!('photoUrl' in data) || isOptionalHttpUrl(data.photoUrl));
+    }
+
+    function isValidUserMemberProfile(data, uid) {
+      return data.ownerUid is string && data.ownerUid == uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.gmailVerified is bool &&
+             data.activeTier in ['FREE', 'PLUS', 'PREMIER'] &&
+             data.billingCycle in ['MONTHLY', 'ANNUAL'] &&
+             data.membershipStartedAtMillis is int && data.membershipStartedAtMillis >= 0 &&
+             data.membershipExpiresAtMillis is int && data.membershipExpiresAtMillis >= 0 &&
+             data.lastLoginAtMillis is int && data.lastLoginAtMillis >= 0 &&
+             isOptionalAuthMetaValid(data) &&
+             isOptionalStorageFieldsValid(data);
+    }
+
+    function isValidAuthEvent(data, uid) {
+      return data.ownerUid is string && data.ownerUid == uid && data.ownerUid == request.auth.uid &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.eventType in ['SIGNUP', 'LOGIN', 'SIGNOUT', 'PROFILE_UPDATED'] &&
+             data.authMethod in ['GOOGLE'] &&
+             data.deviceLabel is string && data.deviceLabel.size() <= 80 &&
+             data.eventAtMillis is int && data.eventAtMillis >= 0;
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 120 &&
+             data.requestedTier in ['PLUS', 'PREMIER'] &&
+             data.billingCycle in ['MONTHLY', 'ANNUAL'] &&
+             data.amountDisplay is string && data.amountDisplay.size() >= 1 && data.amountDisplay.size() <= 40 &&
+             data.currencyCode is string && data.currencyCode.size() >= 1 && data.currencyCode.size() <= 8 &&
+             data.upiRefId is string && data.upiRefId.size() >= 1 && data.upiRefId.size() <= 120 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.membershipExpiresAtMillis is int && data.membershipExpiresAtMillis >= 0 &&
+             data.reviewedByEmail is string && data.reviewedByEmail.size() <= 120;
+    }
+
+    function isValidWatchHistory(data, uid, videoId) {
+      return data.ownerUid is string && data.ownerUid == uid && data.ownerUid == request.auth.uid &&
+             data.videoId is string && data.videoId == videoId &&
+             data.videoTitle is string && data.videoTitle.size() >= 1 && data.videoTitle.size() <= 140 &&
+             data.genre is string && data.genre.size() <= 60 &&
+             data.positionMs is int && data.positionMs >= 0 &&
+             data.durationMs is int && data.durationMs >= 0 &&
+             data.completed is bool &&
+             data.lastWatchedAtMillis is int && data.lastWatchedAtMillis >= 0;
+    }
+
+    function isValidAdminHistory(data) {
+      return data.actorUid is string && data.actorUid == request.auth.uid &&
+             data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 120 &&
+             data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 40 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.details is string && data.details.size() <= 400 &&
+             data.targetUserEmail is string && data.targetUserEmail.size() <= 120;
+    }
+
+    // --- Trusted Admin Markers ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    // --- Real-Time Online Catalog Videos ---
+    match /catalog_videos/{videoId} {
+      allow get: if isSignedIn() && isValidId(videoId);
+      allow list: if isSignedIn() && resource.data.published == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(videoId) &&
+                       incoming().keys().hasAll([
+                         'title', 'synopsis', 'genre', 'releaseYear', 'durationSeconds',
+                         'requiredTier', 'contentType', 'streamUrl', 'accentHex', 'rating',
+                         'director', 'castList', 'featured', 'original', 'awardWinner',
+                         'qualityTag', 'tags', 'thumbnailUrl', 'published', 'updatedByUid',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'title', 'synopsis', 'genre', 'releaseYear', 'durationSeconds',
+                         'requiredTier', 'contentType', 'streamUrl', 'accentHex', 'rating',
+                         'director', 'castList', 'featured', 'original', 'awardWinner',
+                         'qualityTag', 'tags', 'thumbnailUrl', 'published', 'updatedByUid',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCatalogVideo(incoming()) &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAdmin();
+
+      allow update: if isSignedIn() &&
+                       isValidId(videoId) &&
+                       isValidCatalogVideo(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'synopsis', 'genre', 'releaseYear', 'durationSeconds',
+                         'requiredTier', 'contentType', 'streamUrl', 'accentHex', 'rating',
+                         'director', 'castList', 'featured', 'original', 'awardWinner',
+                         'qualityTag', 'tags', 'thumbnailUrl', 'published', 'updatedByUid',
+                         'updatedAt'
+                       ]) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(videoId) && isAdmin();
+    }
+
+    // --- Real-Time Online Catalog Episodes ---
+    match /catalog_episodes/{episodeId} {
+      allow get: if isSignedIn() && isValidId(episodeId);
+      allow list: if isSignedIn() && resource.data.published == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(episodeId) &&
+                       incoming().keys().hasAll([
+                         'seriesId', 'episodeNumber', 'title', 'durationSeconds', 'synopsis',
+                         'streamUrl', 'published', 'updatedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'seriesId', 'episodeNumber', 'title', 'durationSeconds', 'synopsis',
+                         'streamUrl', 'published', 'updatedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCatalogEpisode(incoming()) &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAdmin() &&
+                       exists(/databases/$(database)/documents/catalog_videos/$(incoming().seriesId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(episodeId) &&
+                       isValidCatalogEpisode(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'episodeNumber', 'title', 'durationSeconds', 'synopsis',
+                         'streamUrl', 'published', 'updatedByUid', 'updatedAt'
+                       ]) &&
+                       incoming().seriesId == existing().seriesId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(episodeId) && isAdmin();
+    }
+
+    // --- Real-Time Online Catalog Categories ---
+    match /catalog_categories/{categoryId} {
+      allow get: if isSignedIn() && isValidId(categoryId);
+      allow list: if isSignedIn() && resource.data.published == true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(categoryId) &&
+                       incoming().keys().hasAll([
+                         'name', 'description', 'sortOrder', 'visible', 'published',
+                         'updatedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'name', 'description', 'sortOrder', 'visible', 'published',
+                         'updatedByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCatalogCategory(incoming()) &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAdmin();
+
+      allow update: if isSignedIn() &&
+                       isValidId(categoryId) &&
+                       isValidCatalogCategory(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'description', 'sortOrder', 'visible', 'published',
+                         'updatedByUid', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(categoryId) && isAdmin();
+    }
+
+    // --- Owner-Only Real-Time Playback & Download Quality Preferences ---
+    match /users/{uid}/preferences/{prefId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(prefId) && request.auth.uid == uid;
+      allow list: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidId(prefId) &&
+                       request.auth.uid == uid &&
+                       incoming().keys().hasAll([
+                         'videoQuality', 'downloadQuality', 'lastVideoId',
+                         'ownerUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'videoQuality', 'downloadQuality', 'lastVideoId',
+                         'ownerUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserQualityPrefs(incoming(), uid) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidId(prefId) &&
+                       request.auth.uid == uid &&
+                       isValidUserQualityPrefs(incoming(), uid) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'videoQuality', 'downloadQuality', 'lastVideoId', 'updatedAt'
+                       ]) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isSignedIn() && isValidId(uid) && isValidId(prefId) && request.auth.uid == uid;
+    }
+
+    // --- Owner-Only Real-Time Download Status & Quality Records ---
+    match /users/{uid}/downloads/{videoId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(videoId) && request.auth.uid == uid;
+      allow list: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidId(videoId) &&
+                       request.auth.uid == uid &&
+                       incoming().keys().hasAll([
+                         'videoId', 'videoTitle', 'quality', 'qualityLabel', 'status',
+                         'progressPercent', 'downloadedBytes', 'totalBytes',
+                         'ownerUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'videoId', 'videoTitle', 'quality', 'qualityLabel', 'status',
+                         'progressPercent', 'downloadedBytes', 'totalBytes',
+                         'ownerUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserDownloadRecord(incoming(), uid, videoId) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidId(videoId) &&
+                       request.auth.uid == uid &&
+                       isValidUserDownloadRecord(incoming(), uid, videoId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'videoTitle', 'quality', 'qualityLabel', 'status',
+                         'progressPercent', 'downloadedBytes', 'totalBytes', 'updatedAt'
+                       ]) &&
+                       incoming().videoId == existing().videoId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isSignedIn() && isValidId(uid) && isValidId(videoId) && request.auth.uid == uid;
+    }
+
+    // --- Connected User Profile, Verified Gmail & Membership Expiry ---
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isSignedIn() && isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       request.auth.uid == uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'displayName', 'email', 'gmailVerified',
+                         'activeTier', 'billingCycle', 'membershipStartedAtMillis',
+                         'membershipExpiresAtMillis', 'lastLoginAtMillis',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'displayName', 'email', 'gmailVerified',
+                         'activeTier', 'billingCycle', 'membershipStartedAtMillis',
+                         'membershipExpiresAtMillis', 'lastLoginAtMillis',
+                         'signUpAtMillis', 'loginCount', 'lastAuthMethod', 'accountStatus', 'photoUrl',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserMemberProfile(incoming(), uid) &&
+                       incoming().activeTier == 'FREE' &&
+                       incoming().membershipStartedAtMillis == 0 &&
+                       incoming().membershipExpiresAtMillis == 0 &&
+                       (!('accountStatus' in incoming()) || incoming().accountStatus == 'ACTIVE') &&
+                       (!('loginCount' in incoming()) || incoming().loginCount == 1) &&
+                       incoming().gmailVerified == (request.auth.token.email_verified == true) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidUserMemberProfile(incoming(), uid) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         (
+                           request.auth.uid == uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'email', 'gmailVerified', 'lastLoginAtMillis',
+                             'signUpAtMillis', 'loginCount', 'lastAuthMethod', 'photoUrl',
+                             'storageTotalBytes', 'storageAvailableBytes', 'storageUsedPercent',
+                             'storageAppDownloadsBytes', 'storageHealth', 'storageUpdatedAtMillis',
+                             'updatedAt'
+                           ]) &&
+                           (!('signUpAtMillis' in existing()) || incoming().signUpAtMillis == existing().signUpAtMillis) &&
+                           (!('loginCount' in incoming()) || incoming().loginCount >= existing().get('loginCount', 0)) &&
+                           incoming().gmailVerified == (request.auth.token.email_verified == true)
+                         ) ||
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'activeTier', 'billingCycle', 'accountStatus',
+                             'membershipStartedAtMillis', 'membershipExpiresAtMillis', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(uid) && isAdmin();
+    }
+
+    // --- Immutable Permanent Sign-Up, Login & Sign-Out Audit Trail ---
+    match /users/{uid}/auth_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(eventId) && (request.auth.uid == uid || isAdmin());
+      allow list: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidId(eventId) &&
+                       request.auth.uid == uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'email', 'displayName', 'eventType',
+                         'authMethod', 'deviceLabel', 'eventAtMillis', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'email', 'displayName', 'eventType',
+                         'authMethod', 'deviceLabel', 'eventAtMillis', 'createdAt'
+                       ]) &&
+                       isValidAuthEvent(incoming(), uid) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(uid) && isValidId(eventId) && isAdmin();
+    }
+
+    // --- Real-Time User Watch History (Owner + Admin Read, Owner Write) ---
+    match /users/{uid}/watch_history/{videoId} {
+      allow get: if isSignedIn() && isValidId(uid) && isValidId(videoId) && (request.auth.uid == uid || isAdmin());
+      allow list: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidId(videoId) &&
+                       request.auth.uid == uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'videoId', 'videoTitle', 'genre', 'positionMs',
+                         'durationMs', 'completed', 'lastWatchedAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'videoId', 'videoTitle', 'genre', 'positionMs',
+                         'durationMs', 'completed', 'lastWatchedAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidWatchHistory(incoming(), uid, videoId) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow update: if isSignedIn() &&
+                       isValidId(uid) &&
+                       isValidId(videoId) &&
+                       request.auth.uid == uid &&
+                       isValidWatchHistory(incoming(), uid, videoId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'videoTitle', 'genre', 'positionMs', 'durationMs',
+                         'completed', 'lastWatchedAtMillis', 'updatedAt'
+                       ]) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().videoId == existing().videoId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isSignedIn() && isValidId(uid) && isValidId(videoId) && request.auth.uid == uid;
+    }
+
+    // --- Connected Membership Payments & Expiry Decisions ---
+    match /payment_requests/{paymentId} {
+      allow get: if isSignedIn() && isValidId(paymentId) && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'userName', 'userEmail', 'requestedTier', 'billingCycle',
+                         'amountDisplay', 'currencyCode', 'upiRefId', 'status',
+                         'membershipExpiresAtMillis', 'reviewedByEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'userName', 'userEmail', 'requestedTier', 'billingCycle',
+                         'amountDisplay', 'currencyCode', 'upiRefId', 'status',
+                         'membershipExpiresAtMillis', 'reviewedByEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPaymentRequest(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       (
+                         (
+                           incoming().ownerUid == request.auth.uid &&
+                           incoming().status == 'PENDING' &&
+                           incoming().membershipExpiresAtMillis == 0 &&
+                           incoming().reviewedByEmail == ''
+                         ) ||
+                         isAdmin()
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(paymentId) &&
+                       isAdmin() &&
+                       isValidPaymentRequest(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'status', 'membershipExpiresAtMillis', 'reviewedByEmail', 'updatedAt'
+                       ]) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time;
+
+      allow delete: if isSignedIn() && isValidId(paymentId) && isAdmin();
+    }
+
+    // --- Admin-Only Append-Only Audit History ---
+    match /admin_history/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && isAdmin();
+      allow list: if isSignedIn() && isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(eventId) &&
+                       isAdmin() &&
+                       incoming().keys().hasAll([
+                         'actorUid', 'actorEmail', 'actionType', 'title',
+                         'details', 'targetUserEmail', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'actorUid', 'actorEmail', 'actionType', 'title',
+                         'details', 'targetUserEmail', 'createdAt'
+                       ]) &&
+                       isValidAdminHistory(incoming()) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time;
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(eventId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,300 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker document granting Admin write access to the online catalog.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin user."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified email address of the admin user."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["uid"]
+    },
+    "CatalogVideo": {
+      "title": "CatalogVideo",
+      "description": "Online streaming video/series metadata synced in real time from Admin to all signed-in users.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "synopsis": { "type": "string" },
+        "genre": { "type": "string" },
+        "releaseYear": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "requiredTier": { "type": "string", "enum": ["FREE", "PLUS", "PREMIER"] },
+        "contentType": { "type": "string", "enum": ["MOVIE", "SERIES", "DOCUMENTARY", "SHORT"] },
+        "streamUrl": { "type": "string", "description": "Direct HTTPS/HTTP video stream URL (MP4/HLS)." },
+        "accentHex": { "type": "integer" },
+        "rating": { "type": "string" },
+        "director": { "type": "string" },
+        "castList": { "type": "array" },
+        "featured": { "type": "boolean" },
+        "original": { "type": "boolean" },
+        "awardWinner": { "type": "boolean" },
+        "qualityTag": { "type": "string" },
+        "tags": { "type": "array" },
+        "thumbnailUrl": { "type": "string" },
+        "published": { "type": "boolean" },
+        "updatedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "title", "synopsis", "genre", "releaseYear", "durationSeconds",
+        "requiredTier", "contentType", "streamUrl", "accentHex", "rating",
+        "director", "castList", "featured", "original", "awardWinner",
+        "qualityTag", "tags", "thumbnailUrl", "published", "updatedByUid",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CatalogEpisode": {
+      "title": "CatalogEpisode",
+      "description": "Ordered episode linked to a parent CatalogVideo via seriesId for real-time online streaming.",
+      "type": "object",
+      "properties": {
+        "seriesId": { "type": "string" },
+        "episodeNumber": { "type": "integer" },
+        "title": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "synopsis": { "type": "string" },
+        "streamUrl": { "type": "string", "description": "Direct HTTPS/HTTP episode stream URL (MP4/HLS)." },
+        "published": { "type": "boolean" },
+        "updatedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "seriesId", "episodeNumber", "title", "durationSeconds", "synopsis",
+        "streamUrl", "published", "updatedByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "CatalogCategory": {
+      "title": "CatalogCategory",
+      "description": "Streaming category managed by Admin and synced live to all signed-in users.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "visible": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "updatedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "name", "description", "sortOrder", "visible", "published",
+        "updatedByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "UserQualityPreferences": {
+      "title": "UserQualityPreferences",
+      "description": "Per-user real-time playback and download quality preferences synced across devices.",
+      "type": "object",
+      "properties": {
+        "videoQuality": { "type": "string", "enum": ["LOW_360P", "SD_480P", "HD_720P", "FHD_1080P", "UHD_4K", "AUTO"] },
+        "downloadQuality": { "type": "string", "enum": ["LOW_360P", "SD_480P", "HD_720P", "FHD_1080P", "UHD_4K"] },
+        "lastVideoId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["videoQuality", "downloadQuality", "lastVideoId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "UserDownloadRecord": {
+      "title": "UserDownloadRecord",
+      "description": "Per-user real-time download status and selected quality synced across devices.",
+      "type": "object",
+      "properties": {
+        "videoId": { "type": "string" },
+        "videoTitle": { "type": "string" },
+        "quality": { "type": "string", "enum": ["LOW_360P", "SD_480P", "HD_720P", "FHD_1080P", "UHD_4K"] },
+        "qualityLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["DOWNLOADING", "COMPLETED", "FAILED"] },
+        "progressPercent": { "type": "integer" },
+        "downloadedBytes": { "type": "integer" },
+        "totalBytes": { "type": "integer" },
+        "ownerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "videoId", "videoTitle", "quality", "qualityLabel", "status",
+        "progressPercent", "downloadedBytes", "totalBytes", "ownerUid",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "UserMemberProfile": {
+      "title": "UserMemberProfile",
+      "description": "Synced user account profile, Gmail verification status, permanent sign-up/login metadata, active membership tier, and expiry timestamp.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "gmailVerified": { "type": "boolean" },
+        "activeTier": { "type": "string", "enum": ["FREE", "PLUS", "PREMIER"] },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "ANNUAL"] },
+        "membershipStartedAtMillis": { "type": "integer" },
+        "membershipExpiresAtMillis": { "type": "integer" },
+        "lastLoginAtMillis": { "type": "integer" },
+        "signUpAtMillis": { "type": "integer" },
+        "loginCount": { "type": "integer" },
+        "lastAuthMethod": { "type": "string", "enum": ["GOOGLE"] },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "DISABLED"] },
+        "photoUrl": { "type": "string" },
+        "storageTotalBytes": { "type": "integer" },
+        "storageAvailableBytes": { "type": "integer" },
+        "storageUsedPercent": { "type": "integer" },
+        "storageAppDownloadsBytes": { "type": "integer" },
+        "storageHealth": { "type": "string", "enum": ["HEALTHY", "LOW", "CRITICAL"] },
+        "storageUpdatedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "displayName", "email", "gmailVerified", "activeTier", "billingCycle",
+        "membershipStartedAtMillis", "membershipExpiresAtMillis", "lastLoginAtMillis",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CloudAuthEvent": {
+      "title": "CloudAuthEvent",
+      "description": "Immutable permanent sign-up, login, sign-out, and profile update log stored per user in real time.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["SIGNUP", "LOGIN", "SIGNOUT", "PROFILE_UPDATED"] },
+        "authMethod": { "type": "string", "enum": ["GOOGLE"] },
+        "deviceLabel": { "type": "string" },
+        "eventAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "email", "displayName", "eventType", "authMethod",
+        "deviceLabel", "eventAtMillis", "createdAt"
+      ]
+    },
+    "CloudPaymentRequest": {
+      "title": "CloudPaymentRequest",
+      "description": "Connected membership purchase payment record reviewed by the single Admin with expiry date assignment.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "requestedTier": { "type": "string", "enum": ["PLUS", "PREMIER"] },
+        "billingCycle": { "type": "string", "enum": ["MONTHLY", "ANNUAL"] },
+        "amountDisplay": { "type": "string" },
+        "currencyCode": { "type": "string" },
+        "upiRefId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "membershipExpiresAtMillis": { "type": "integer" },
+        "reviewedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "userName", "userEmail", "requestedTier", "billingCycle",
+        "amountDisplay", "currencyCode", "upiRefId", "status",
+        "membershipExpiresAtMillis", "reviewedByEmail", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudWatchHistoryRecord": {
+      "title": "CloudWatchHistoryRecord",
+      "description": "Per-user watch history synced in real time and visible to the owning user and the single Admin.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "videoId": { "type": "string" },
+        "videoTitle": { "type": "string" },
+        "genre": { "type": "string" },
+        "positionMs": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "completed": { "type": "boolean" },
+        "lastWatchedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid", "videoId", "videoTitle", "genre", "positionMs", "durationMs",
+        "completed", "lastWatchedAtMillis", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudAdminHistoryEvent": {
+      "title": "CloudAdminHistoryEvent",
+      "description": "Append-only Admin audit log tracking logins, catalog edits, payment decisions, and membership updates.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actionType": { "type": "string" },
+        "title": { "type": "string" },
+        "details": { "type": "string" },
+        "targetUserEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "actorUid", "actorEmail", "actionType", "title", "details", "targetUserEmail", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted admin role markers (read self only; server/console writes only)."
+    },
+    "/catalog_videos/{videoId}": {
+      "schema": { "$ref": "#/entities/CatalogVideo" },
+      "description": "Published online streaming catalog videos readable by signed-in users and managed by admins."
+    },
+    "/catalog_episodes/{episodeId}": {
+      "schema": { "$ref": "#/entities/CatalogEpisode" },
+      "description": "Published episode stream entries readable by signed-in users and managed by admins."
+    },
+    "/catalog_categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/CatalogCategory" },
+      "description": "Catalog genre categories readable by signed-in users and managed by admins."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserMemberProfile" },
+      "description": "Connected user profile with verified Gmail status, membership tier, and expiry timestamp."
+    },
+    "/users/{uid}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserQualityPreferences" },
+      "description": "Owner-only real-time playback and download quality preferences."
+    },
+    "/users/{uid}/downloads/{videoId}": {
+      "schema": { "$ref": "#/entities/UserDownloadRecord" },
+      "description": "Owner-only real-time download queue and completed quality records."
+    },
+    "/users/{uid}/watch_history/{videoId}": {
+      "schema": { "$ref": "#/entities/CloudWatchHistoryRecord" },
+      "description": "Real-time user watch history readable by the owner and single Admin."
+    },
+    "/users/{uid}/auth_events/{eventId}": {
+      "schema": { "$ref": "#/entities/CloudAuthEvent" },
+      "description": "Immutable permanent sign-up, login, sign-out, and profile update log readable by owner and Admin."
+    },
+    "/payment_requests/{paymentId}": {
+      "schema": { "$ref": "#/entities/CloudPaymentRequest" },
+      "description": "Connected membership purchase requests and approved payment history with expiry timestamps."
+    },
+    "/admin_history/{eventId}": {
+      "schema": { "$ref": "#/entities/CloudAdminHistoryEvent" },
+      "description": "Admin-only append-only activity and audit history log."
+    }
+  }
+}
